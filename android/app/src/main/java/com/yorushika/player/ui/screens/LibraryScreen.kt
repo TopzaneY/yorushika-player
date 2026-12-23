@@ -73,15 +73,37 @@ fun LibraryScreen(
         }
     }
     Column(Modifier.fillMaxSize().padding(horizontal = 16.dp).testTag("screen_library")) {
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            Text(s.libraryTitle, Modifier.weight(1f), style = MaterialTheme.typography.titleLarge)
-            TextButton({ managing = !managing; selected = emptySet() }, Modifier.testTag("library_manage")) {
+        // 主标题独占一行，操作按钮下移到独立工具行，避免与主标题挤在一起
+        Text(
+            s.libraryTitle,
+            style = MaterialTheme.typography.headlineMedium,
+            modifier = Modifier.padding(top = 14.dp, bottom = 8.dp),
+        )
+        Row(
+            modifier = Modifier.fillMaxWidth().padding(bottom = 8.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            Button(
+                onImportAudio,
+                modifier = Modifier.height(36.dp).testTag("library_import_button"),
+                contentPadding = PaddingValues(horizontal = 14.dp, vertical = 0.dp),
+                shape = RoundedCornerShape(10.dp),
+            ) { Text(s.importShort) }
+            OutlinedButton(
+                onImportFolder,
+                modifier = Modifier.height(36.dp).testTag("library_import_folder_button"),
+                contentPadding = PaddingValues(horizontal = 12.dp, vertical = 0.dp),
+                shape = RoundedCornerShape(10.dp),
+            ) { Text(s.importFolderAction) }
+            Spacer(Modifier.weight(1f))
+            TextButton(
+                { managing = !managing; selected = emptySet() },
+                modifier = Modifier.height(36.dp).testTag("library_manage"),
+                contentPadding = PaddingValues(horizontal = 8.dp, vertical = 0.dp),
+            ) {
                 Text(if (managing) s.doneAction else s.libraryOrganize)
             }
-            OutlinedButton(onImportFolder, Modifier.padding(end = 6.dp).testTag("library_import_folder_button")) {
-                Text(s.importFolderAction)
-            }
-            Button(onImportAudio, Modifier.testTag("library_import_button")) { Text(s.importShort) }
         }
         state.folderImportReport?.let { report ->
             Row(

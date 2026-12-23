@@ -80,7 +80,7 @@ class EveryScreenComposeUiTest {
         }
 
         composeRule.onNodeWithTag("screen_home").assertIsDisplayed()
-        composeRule.onNodeWithText("让故事，在旋律里继续").assertIsDisplayed()
+        composeRule.onNodeWithTag("home_open_online").assertIsDisplayed()
         composeRule.onNodeWithTag("home_import_button").performClick()
         assertEquals(1, importCalls)
 

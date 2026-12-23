@@ -26,8 +26,9 @@ import kotlin.math.cos
 import kotlin.math.sin
 
 /**
- * Lightweight 60fps Compose Canvas ambient effect layer.
- * Reads animation state strictly inside the DrawScope so it never triggers recomposition.
+ * 极克制的主题背景氛围层：
+ * 动态演出已集中留给横屏「沉浸场景」，日常浏览页不再绘制斜线雨丝/花瓣/漂浮粒子等干扰元素，
+ * 仅保留极低对比度的静态色调晕染，保证各主题文字清晰可读。
  */
 @Composable
 fun ThemeAtmosphereOverlay(
@@ -37,35 +38,36 @@ fun ThemeAtmosphereOverlay(
 ) {
     if (!enabled) return
 
-    val transition = rememberInfiniteTransition(label = "theme_atmosphere")
-    val phase by transition.animateFloat(
-        initialValue = 0f,
-        targetValue = 1f,
-        animationSpec = infiniteRepeatable(
-            animation = tween(durationMillis = 12_000, easing = LinearEasing),
-            repeatMode = RepeatMode.Restart,
-        ),
-        label = "atmosphere_phase",
-    )
-
     val primary = MaterialTheme.colorScheme.primary
+    val bg = MaterialTheme.colorScheme.background
 
     Canvas(
         modifier = modifier
             .fillMaxSize()
             .testTag("theme_atmosphere_${preset.name}"),
     ) {
-        when (preset) {
-            ThemePreset.RAIN_CAPPUCCINO -> drawRainMist(phase, primary)
-            ThemePreset.SAKURA_SPRING -> drawSakuraPetals(phase, Color(0xFFE795AA))
-            ThemePreset.MOONLIGHT_DARK -> drawMoonlightDust(phase, Color(0xFFB7DCF0))
-            ThemePreset.TSUKI -> drawMoonlightDust(phase, Color(0xFFF3E4A2))
-            ThemePreset.CHARCOAL_DARK -> drawMoonlightDust(phase, Color(0xFFC9B18B))
-            ThemePreset.FIRE_451 -> drawMoonlightDust(phase, Color(0xFFE64A4F))
-            ThemePreset.PAPER_LIGHT,
-            ThemePreset.MAKEINU,
-            ThemePreset.MANUSCRIPT -> drawPaperInkMotes(phase, primary)
+        // 仅铺设极柔和的顶部径向光晕，不干扰阅读
+        val glowColor = when (preset) {
+            ThemePreset.TSUKI -> Color(0xFFF3E4A2)
+            ThemePreset.MOONLIGHT_DARK -> Color(0xFF9ACCE8)
+            ThemePreset.SAKURA_SPRING -> Color(0xFFE795AA)
+            ThemePreset.FIRE_451 -> Color(0xFFE64A4F)
+            else -> primary
         }
+        val glowAlpha = when (preset) {
+            ThemePreset.TSUKI,
+            ThemePreset.MOONLIGHT_DARK,
+            ThemePreset.CHARCOAL_DARK,
+            ThemePreset.FIRE_451 -> 0.08f
+            else -> 0.045f
+        }
+        drawRect(
+            brush = Brush.radialGradient(
+                colors = listOf(glowColor.copy(alpha = glowAlpha), bg.copy(alpha = 0f)),
+                center = Offset(size.width * 0.82f, size.height * 0.06f),
+                radius = size.width * 0.9f,
+            ),
+        )
     }
 }
 

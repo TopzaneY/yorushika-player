@@ -10,6 +10,7 @@ import androidx.compose.animation.fadeOut
 import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.slideOutVertically
 import androidx.compose.animation.togetherWith
+import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxSize
@@ -20,9 +21,14 @@ import androidx.compose.material.icons.rounded.Album
 import androidx.compose.material.icons.rounded.Home
 import androidx.compose.material.icons.rounded.LibraryMusic
 import androidx.compose.material.icons.rounded.Settings
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
+import androidx.compose.material3.LocalContentColor
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.NavigationBar
 import androidx.compose.material3.NavigationBarItem
+import androidx.compose.material3.NavigationBarItemDefaults
+import androidx.compose.ui.unit.dp
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
@@ -32,8 +38,19 @@ import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.platform.LocalConfiguration
+import android.content.res.Configuration
+import com.yorushika.player.ui.theme.AppFontMode
+import com.yorushika.player.ui.theme.LocalAppFontMode
+import com.yorushika.player.ui.theme.LocalOnChangeFontMode
+import com.yorushika.player.ui.theme.LocalOnChangeTargetFps
+import com.yorushika.player.ui.theme.LocalTargetFps
+import com.yorushika.player.ui.theme.TARGET_FPS_OPTIONS
 import androidx.compose.ui.Modifier
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
@@ -49,6 +66,7 @@ import com.yorushika.player.core.SecondaryDestination
 import com.yorushika.player.playback.PlayerController
 import com.yorushika.player.ui.components.MiniPlayerBar
 import com.yorushika.player.ui.components.ThemeAtmosphereOverlay
+import com.yorushika.player.ui.components.YorushikaIntroOverlay
 import com.yorushika.player.ui.screens.*
 import com.yorushika.player.ui.screens.CatalogScreen
 import com.yorushika.player.ui.screens.GalleryScreen
@@ -79,6 +97,12 @@ fun YorushikaApp(
     asyncNetwork: Boolean = false,
 ) {
     val state by controller.state.collectAsState()
+    LaunchedEffect(controller) {
+        while (true) {
+            kotlinx.coroutines.delay(2500)
+            kotlinx.coroutines.withContext(Dispatchers.IO) { controller.pollRoom() }
+        }
+    }
     val context=LocalContext.current
     val snackbarHostState = remember { SnackbarHostState() }
     LaunchedEffect(asyncNetwork){
@@ -128,26 +152,118 @@ fun YorushikaApp(
     }
 
     val strings = AppStringsCatalog.forLanguage(state.appLanguage)
+    val fontPrefs = remember(context) {
+        context.getSharedPreferences("appearance-prefs", android.content.Context.MODE_PRIVATE)
+    }
+    var fontMode by remember {
+        mutableStateOf(AppFontMode.fromKey(fontPrefs.getString("font_mode", AppFontMode.MINCHO.key)))
+    }
+    val onChangeFontMode: (AppFontMode) -> Unit = { next ->
+        fontMode = next
+        fontPrefs.edit().putString("font_mode", next.key).apply()
+    }
+    var targetFps by remember {
+        val saved = fontPrefs.getInt("target_fps", 60)
+        mutableStateOf(if (saved in TARGET_FPS_OPTIONS) saved else 60)
+    }
+    val onChangeTargetFps: (Int) -> Unit = { next ->
+        val safe = if (next in TARGET_FPS_OPTIONS) next else 60
+        targetFps = safe
+        fontPrefs.edit().putInt("target_fps", safe).apply()
+    }
 
-    YorushikaTheme(preset = state.themePreset, custom = state.creative.colors) {
-        CompositionLocalProvider(LocalAppStrings provides strings) {
-            Box(modifier = Modifier.fillMaxSize()) {
+    // 根据用户选定的 45/60/120fps 档位，主动向系统申请对应窗口刷新率
+    LaunchedEffect(targetFps, context) {
+        var cur: android.content.Context? = context
+        var activity: android.app.Activity? = null
+        while (cur is android.content.ContextWrapper) {
+            if (cur is android.app.Activity) {
+                activity = cur
+                break
+            }
+            cur = cur.baseContext
+        }
+        val window = activity?.window ?: return@LaunchedEffect
+        val attrs = window.attributes
+        val display = runCatching {
+            if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.R) {
+                activity.display
+            } else {
+                @Suppress("DEPRECATION")
+                activity.windowManager.defaultDisplay
+            }
+        }.getOrNull()
+        val modes = display?.supportedModes.orEmpty()
+        val bestMode = if (targetFps >= 120) {
+            modes.maxByOrNull { it.refreshRate }
+        } else {
+            modes.minByOrNull { kotlin.math.abs(it.refreshRate - targetFps.toFloat()) }
+        }
+        attrs.preferredRefreshRate = targetFps.toFloat()
+        if (bestMode != null) {
+            attrs.preferredDisplayModeId = bestMode.modeId
+        }
+        window.attributes = attrs
+    }
+
+    // 监听物理横竖屏切换：仅在未处于沉浸页且从竖屏转到横屏时，自动无缝进入沉浸场景
+    val orientation = LocalConfiguration.current.orientation
+    var lastOrientation by rememberSaveable { mutableStateOf(orientation) }
+    LaunchedEffect(orientation) {
+        if (lastOrientation == Configuration.ORIENTATION_PORTRAIT &&
+            orientation == Configuration.ORIENTATION_LANDSCAPE &&
+            state.secondaryDestination != SecondaryDestination.IMMERSIVE &&
+            (state.nowPlayingOpen || state.currentTrack != null)
+        ) {
+            if (state.nowPlayingOpen) controller.openNowPlaying(false)
+            controller.openSecondary(SecondaryDestination.IMMERSIVE)
+        }
+        lastOrientation = orientation
+    }
+
+    // 把字体模式与目标帧率提供在 YorushikaTheme 外层，确保切换时整个 App 实时重绘
+    CompositionLocalProvider(
+        LocalAppFontMode provides fontMode,
+        LocalOnChangeFontMode provides onChangeFontMode,
+        LocalTargetFps provides targetFps,
+        LocalOnChangeTargetFps provides onChangeTargetFps,
+    ) {
+        YorushikaTheme(preset = state.themePreset, custom = state.creative.colors) {
+            CompositionLocalProvider(LocalAppStrings provides strings) {
+            Box(
+                modifier = Modifier
+                    .fillMaxSize()
+                    // 关键修复：最外层铺实当前主题背景色，避免深色主题（如月步）透出系统白底导致浅色文字不可读
+                    .background(MaterialTheme.colorScheme.background),
+            ) {
+                CompositionLocalProvider(LocalContentColor provides MaterialTheme.colorScheme.onBackground) {
                 ThemeAtmosphereOverlay(
                     preset = state.themePreset,
                     enabled = state.themeEffectsEnabled && !state.creative.reduceMotion && android.animation.ValueAnimator.areAnimatorsEnabled(),
                 )
+                val isImmersive = state.secondaryDestination == SecondaryDestination.IMMERSIVE
                 Scaffold(
                     containerColor = Color.Transparent,
+                    contentColor = MaterialTheme.colorScheme.onBackground,
                     snackbarHost = { SnackbarHost(snackbarHostState) },
                     bottomBar = {
-                        Column {
+                        // 进入沉浸场景时隐藏迷你播放条与底部导航栏，独占全屏横屏画布
+                        if (!isImmersive) Column {
                             MiniPlayerBar(
                                 state = state,
                                 onOpenNowPlaying = { if(state.videoNowPlaying==null)controller.openNowPlaying(true) else controller.openSecondary(SecondaryDestination.MV) },
                                 onTogglePlayPause = {if(state.videoNowPlaying!=null)controller.toggleVideoFromMiniPlayer() else controller.togglePlayPause()},
                                 onSkipNext = { runNetwork { controller.skipNext() } },
                             )
-                            NavigationBar {
+                            // 底部功能栏透明化：去除默认实心紫底色，融入当前主题氛围背景
+                            HorizontalDivider(
+                                thickness = 0.5.dp,
+                                color = MaterialTheme.colorScheme.outline.copy(alpha = 0.25f),
+                            )
+                            NavigationBar(
+                                containerColor = MaterialTheme.colorScheme.background.copy(alpha = 0.68f),
+                                tonalElevation = 0.dp,
+                            ) {
                                 AppTab.entries.forEach { tab ->
                                     val icon = when (tab) {
                                         AppTab.HOME -> Icons.Rounded.Home
@@ -168,6 +284,13 @@ fun YorushikaApp(
                                         onClick = { controller.selectTab(tab) },
                                         icon = { Icon(icon, contentDescription = tabLabel) },
                                         label = { Text(tabLabel) },
+                                        colors = NavigationBarItemDefaults.colors(
+                                            selectedIconColor = MaterialTheme.colorScheme.primary,
+                                            selectedTextColor = MaterialTheme.colorScheme.primary,
+                                            unselectedIconColor = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.72f),
+                                            unselectedTextColor = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.72f),
+                                            indicatorColor = MaterialTheme.colorScheme.primary.copy(alpha = 0.12f),
+                                        ),
                                         modifier = Modifier.testTag("nav_${tab.name.lowercase()}"),
                                     )
                                 }
@@ -436,7 +559,15 @@ fun YorushikaApp(
                         onSwitchOnlineSource = { runNetwork { controller.switchCurrentTrackSource() } },
                     )
                 }
+                // 冷启动时播放 PC 同款官方眼睛时钟 + 手写体 Yorushika 开场动画（rememberSaveable 确保绝不因旋转或重建重复播放）
+                val isRobolectric = android.os.Build.FINGERPRINT.equals("robolectric", ignoreCase = true)
+                var showIntro by rememberSaveable { mutableStateOf(!isRobolectric) }
+                if (showIntro && !isImmersive && android.animation.ValueAnimator.areAnimatorsEnabled()) {
+                    YorushikaIntroOverlay(onFinished = { showIntro = false })
+                }
+                }
             }
+        }
         }
     }
 }

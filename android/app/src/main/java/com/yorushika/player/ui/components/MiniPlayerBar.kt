@@ -1,5 +1,6 @@
 package com.yorushika.player.ui.components
 
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Column
@@ -61,8 +62,10 @@ fun MiniPlayerBar(
             .clickable(onClick = onOpenNowPlaying)
             .testTag("mini_player_bar"),
         color = MaterialTheme.colorScheme.surface,
-        tonalElevation = 4.dp,
-        shadowElevation = 2.dp,
+        contentColor = MaterialTheme.colorScheme.onSurface,
+        border = BorderStroke(0.8.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.55f)),
+        tonalElevation = 6.dp,
+        shadowElevation = 6.dp,
         shape = RoundedCornerShape(16.dp),
     ) {
         Column {

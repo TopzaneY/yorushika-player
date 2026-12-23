@@ -229,9 +229,10 @@ class Wave2ParityTest {
         composeRule.onNodeWithTag("gallery_lightbox_close").performClick()
         composeRule.onNodeWithTag("gallery_back").performClick()
 
-        // Catalog -> Timeline view
+        // Catalog -> Timeline view (cycle LIST -> BOOKSHELF -> TIMELINE)
         composeRule.onNodeWithTag("nav_catalog").performClick()
-        composeRule.onNodeWithTag("catalog_view_timeline").performClick()
+        composeRule.onNodeWithTag("catalog_view_list").performClick()
+        composeRule.onNodeWithTag("catalog_view_bookshelf").performClick()
         assertEquals(CatalogViewMode.TIMELINE, controller.state.value.catalogViewMode)
 
         // Settings -> Seek appearance presets

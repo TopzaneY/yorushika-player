@@ -21,14 +21,12 @@ import org.robolectric.annotation.Config
 class Pr1AuditRegressionTest {
     @get:Rule val compose = createComposeRule()
 
-    @Test fun togetherEntryRemainsReachableFromSettings() {
+    @Test fun togetherEntryRemainsReachableFromHome() {
         val controller = PlayerController(InMemoryPlayerRepository())
         compose.setContent {
             YorushikaApp(controller = controller, onRequestImportAudio = {}, onRequestImportLyrics = {})
         }
-        compose.onNodeWithTag("nav_settings").performClick()
-        compose.onNodeWithTag("screen_settings").assertIsDisplayed()
-        compose.onNodeWithText("网易云一起听").performClick()
+        compose.onNodeWithTag("home_open_together").performClick()
         assertEquals(SecondaryDestination.TOGETHER, controller.state.value.secondaryDestination)
     }
 }

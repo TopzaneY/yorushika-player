@@ -83,6 +83,8 @@ import androidx.compose.runtime.withFrameNanos
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
@@ -218,30 +220,23 @@ fun NowPlayingScreen(
         val song = track ?: return
         val data = lyrics ?: return
         val start = activeLineIndex.coerceAtLeast(0)
-        fun translatedLines(startIndex: Int, count: Int): String {
-            if (data.translationLines.isEmpty()) return ""
-            return data.lines.drop(startIndex).take(count).mapIndexed { offset, line ->
-                listOfNotNull(line.text, LyricsParser.findMatchedText(data.translationLines, line.timeMs, startIndex + offset))
-                    .filter { it.isNotBlank() }.joinToString("\n")
-            }.joinToString("\n\n")
-        }
         card = CardInput(song.id, song.title, song.artist,
             data.lines.drop(start).take(5).joinToString("\n") { it.text },
             data.lines.joinToString("\n") { it.text }, song.coverUrl, release?.coverKey,
-            state.measuredPlaybackDurationMs?.let { (state.positionMs.toFloat() / it).coerceIn(0f, 1f) },
-            translatedExcerpt = translatedLines(start, 5),
-            translatedFull = translatedLines(0, data.lines.size),
-            positionMs = state.positionMs,
-            durationMs = state.measuredPlaybackDurationMs)
+            if (state.durationMs > 0) state.positionMs.toFloat() / state.durationMs else null,
+            translatedExcerpt = data.lines.drop(start).take(5).mapIndexed { offset, line ->
+                listOfNotNull(line.text, LyricsParser.findMatchedText(data.translationLines, line.timeMs, start + offset)).joinToString("  /  ")
+            }.joinToString("\n"),
+            translatedFull = data.lines.mapIndexed { index, line ->
+                listOfNotNull(line.text, LyricsParser.findMatchedText(data.translationLines, line.timeMs, index)).joinToString("  /  ")
+            }.joinToString("\n"))
     }
 
     @Composable fun PlayerTools() {
         var expanded by remember { mutableStateOf(false) }
         Box {
-            Surface(shape = CircleShape, color = MaterialTheme.colorScheme.surface) {
-                IconButton({ expanded = true }, Modifier.testTag("now_playing_tools")) {
-                    Icon(Icons.Rounded.MoreVert, strings.studio.playerTools)
-                }
+            IconButton({ expanded = true }, Modifier.testTag("now_playing_tools")) {
+                Icon(Icons.Rounded.MoreVert, strings.studio.playerTools)
             }
             DropdownMenu(expanded, { expanded = false }) {
                 if (state.activeOnlinePlatform != null) DropdownMenuItem(
@@ -265,24 +260,22 @@ fun NowPlayingScreen(
         }
     }
 
-    @Composable fun LyricTools() {
+    /** 歌词侧栏：留住这句、译、罗、分享卡全部直接露出，调轴收在微调按钮里。 */
+    @Composable fun LyricOffsetMenu() {
         var expanded by remember { mutableStateOf(false) }
         Box {
-            Surface(shape = CircleShape, color = MaterialTheme.colorScheme.surface) {
-                IconButton({ expanded = true }, Modifier.testTag("now_playing_lyric_tools")) { Icon(Icons.Rounded.Tune, strings.studio.lyricTools) }
+            IconButton(
+                onClick = { expanded = true },
+                modifier = Modifier.size(34.dp).testTag("now_playing_lyric_tools"),
+            ) {
+                Icon(
+                    Icons.Rounded.Tune,
+                    contentDescription = strings.studio.lyricTools,
+                    modifier = Modifier.size(18.dp),
+                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
             }
             DropdownMenu(expanded, { expanded = false }) {
-                DropdownMenuItem(text = { Text(strings.lyricTranslationShort + if (state.showTranslation) " ✓" else "") },
-                    onClick = onToggleShowTranslation, modifier = Modifier.testTag("lyrics_toggle_translation"))
-                DropdownMenuItem(text = { Text(strings.lyricRomajiShort + if (state.showRomaji) " ✓" else "") },
-                    onClick = onToggleShowRomaji, modifier = Modifier.testTag("lyrics_toggle_romaji"))
-                val currentLine = lyrics?.lines?.getOrNull(activeLineIndex.coerceAtLeast(0))
-                DropdownMenuItem(text = { Text(strings.bookmarkThisLine) }, enabled = currentLine != null,
-                    onClick = { currentLine?.let { onBookmarkActiveLine(it.text, it.timeMs ?: state.positionMs) }; expanded = false },
-                    modifier = Modifier.testTag("now_playing_bookmark_line"))
-                DropdownMenuItem(text = { Text(strings.shareLyricCard) }, enabled = currentLine != null,
-                    onClick = { expanded = false; shareActiveLyrics() }, modifier = Modifier.testTag("now_playing_share_card"))
-                HorizontalDivider()
                 DropdownMenuItem(text = { Text(strings.formatLyricsOffset((lyrics?.offsetMs ?: 0L) / 1000.0) + " · " + strings.tapResetZero) },
                     onClick = onResetLyricsOffset, modifier = Modifier.testTag("lyrics_offset_reset"))
                 listOf(-500L to "lyrics_offset_minus", -100L to "lyrics_offset_minus_fine",
@@ -294,6 +287,84 @@ fun NowPlayingScreen(
         }
     }
 
+    @Composable fun LyricSideActions() {
+        val currentLine = lyrics?.lines?.getOrNull(activeLineIndex.coerceAtLeast(0))
+        Column(
+            horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = Arrangement.spacedBy(6.dp),
+            modifier = Modifier.padding(start = 6.dp),
+        ) {
+            // 直接留在歌词边的「留住这句」按钮
+            IconButton(
+                onClick = { currentLine?.let { onBookmarkActiveLine(it.text, it.timeMs ?: state.positionMs) } },
+                enabled = currentLine != null,
+                modifier = Modifier.size(34.dp).testTag("now_playing_bookmark_line"),
+            ) {
+                Icon(
+                    Icons.Rounded.BookmarkAdd,
+                    contentDescription = strings.bookmarkThisLine,
+                    modifier = Modifier.size(19.dp),
+                    tint = MaterialTheme.colorScheme.primary,
+                )
+            }
+            // 译文快捷开关
+            Surface(
+                shape = CircleShape,
+                color = if (state.showTranslation) MaterialTheme.colorScheme.primary.copy(alpha = 0.14f) else Color.Transparent,
+                modifier = Modifier
+                    .size(32.dp)
+                    .clip(CircleShape)
+                    .clickable(onClick = onToggleShowTranslation)
+                    .testTag("lyrics_toggle_translation"),
+            ) {
+                Box(contentAlignment = Alignment.Center) {
+                    Text(
+                        text = strings.lyricTranslationShort,
+                        style = MaterialTheme.typography.labelMedium.copy(
+                            fontWeight = if (state.showTranslation) FontWeight.Bold else FontWeight.Normal,
+                        ),
+                        color = if (state.showTranslation) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
+            }
+            // 罗马音快捷开关
+            Surface(
+                shape = CircleShape,
+                color = if (state.showRomaji) MaterialTheme.colorScheme.primary.copy(alpha = 0.14f) else Color.Transparent,
+                modifier = Modifier
+                    .size(32.dp)
+                    .clip(CircleShape)
+                    .clickable(onClick = onToggleShowRomaji)
+                    .testTag("lyrics_toggle_romaji"),
+            ) {
+                Box(contentAlignment = Alignment.Center) {
+                    Text(
+                        text = strings.lyricRomajiShort,
+                        style = MaterialTheme.typography.labelMedium.copy(
+                            fontWeight = if (state.showRomaji) FontWeight.Bold else FontWeight.Normal,
+                        ),
+                        color = if (state.showRomaji) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
+            }
+            // 分享歌词卡片快捷入口
+            IconButton(
+                onClick = { shareActiveLyrics() },
+                enabled = currentLine != null,
+                modifier = Modifier.size(34.dp).testTag("now_playing_share_card"),
+            ) {
+                Icon(
+                    Icons.Rounded.Share,
+                    contentDescription = strings.shareLyricCard,
+                    modifier = Modifier.size(18.dp),
+                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
+            // 仅保留歌词时间轴偏移微调在下拉菜单里
+            LyricOffsetMenu()
+        }
+    }
+
     Surface(
         modifier = Modifier
             .fillMaxSize()
@@ -301,7 +372,7 @@ fun NowPlayingScreen(
         color = MaterialTheme.colorScheme.background,
     ) {
         BoxWithConstraints(modifier = Modifier.fillMaxSize()) {
-            val coverSize = minOf(maxWidth - 48.dp, (maxHeight * if (state.showLyrics) 0.26f else 0.44f).coerceIn(112.dp, if (state.showLyrics) 200.dp else 320.dp))
+            val coverSize = minOf(maxWidth - 48.dp, (maxHeight * if (state.showLyrics) 0.25f else 0.46f).coerceIn(112.dp, if (state.showLyrics) 190.dp else 340.dp))
             if (state.themeEffectsEnabled && !state.creative.reduceMotion) {
                 PlaybackSceneBackdrop(
                     scene = state.playbackScene,
@@ -329,8 +400,9 @@ fun NowPlayingScreen(
                     }
                     Column(horizontalAlignment = Alignment.CenterHorizontally, modifier = Modifier.weight(1f)) {
                         Text(
-                            text = if (fullScreenLyrics) (track?.title ?: strings.lyricsTitle) else (release?.title ?: strings.nowPlayingHeader),
-                            style = MaterialTheme.typography.titleMedium,
+                            text = if (fullScreenLyrics) (track?.title ?: strings.lyricsTitle) else strings.nowPlayingHeader,
+                            style = if (fullScreenLyrics) MaterialTheme.typography.titleMedium else MaterialTheme.typography.labelMedium,
+                            color = if (fullScreenLyrics) MaterialTheme.colorScheme.onBackground else MaterialTheme.colorScheme.onSurfaceVariant,
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis,
                         )
@@ -350,31 +422,60 @@ fun NowPlayingScreen(
                         Icon(if (fullScreenLyrics) Icons.Rounded.Album else Icons.Rounded.Lyrics,
                             contentDescription = if (fullScreenLyrics) strings.returnToCover else strings.expandLyrics)
                     }
-                    if (!fullScreenLyrics && !state.showLyrics) PlayerTools()
+                    // 「更多」按钮统一放在右上角
+                    PlayerTools()
                 }
 
             if (showOnlineLyricPanel) {
                 Surface(
                     shape = RoundedCornerShape(14.dp),
                     color = MaterialTheme.colorScheme.surface,
+                    tonalElevation = 4.dp,
                     modifier = Modifier
                         .fillMaxWidth()
                         .padding(vertical = 6.dp),
                 ) {
                     Column(modifier = Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                        ) {
+                            Text(
+                                text = if (state.onlineLyricLoading) "正在在线搜索歌词…" else strings.searchOnlineLyrics,
+                                style = MaterialTheme.typography.labelMedium,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
+                            TextButton(
+                                onClick = { showOnlineLyricPanel = false },
+                                contentPadding = PaddingValues(horizontal = 8.dp, vertical = 0.dp),
+                            ) {
+                                Text(strings.close, style = MaterialTheme.typography.labelMedium)
+                            }
+                        }
                         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                             androidx.compose.material3.OutlinedTextField(
                                 value = onlineLyricKeyword,
                                 onValueChange = { onlineLyricKeyword = it },
                                 placeholder = { Text(strings.lyricsSearchKeywordHint) },
                                 singleLine = true,
+                                keyboardOptions = androidx.compose.foundation.text.KeyboardOptions(
+                                    imeAction = androidx.compose.ui.text.input.ImeAction.Search,
+                                ),
+                                keyboardActions = androidx.compose.foundation.text.KeyboardActions(
+                                    onSearch = {
+                                        if (!state.onlineLyricLoading) {
+                                            onSearchOnlineLyrics(onlineLyricKeyword.ifBlank { null })
+                                        }
+                                    },
+                                ),
                                 modifier = Modifier.weight(1f).testTag("online_lyric_keyword_input"),
                             )
                             TextButton(
                                 onClick = { onSearchOnlineLyrics(onlineLyricKeyword.ifBlank { null }) },
                                 enabled = !state.onlineLyricLoading,
                                 modifier = Modifier.testTag("online_lyric_keyword_search"),
-                            ) { Text(strings.search) }
+                            ) { Text(if (state.onlineLyricLoading) "搜索中" else strings.search) }
                         }
                         if (state.onlineLyricResults.isNotEmpty()) {
                             Text(strings.onlineLyricsCandidates, style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.primary)
@@ -407,14 +508,22 @@ fun NowPlayingScreen(
                                     Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                                         if (candidate.syncedLrc.isNotBlank() || candidate.plainLyrics.isNotBlank()) {
                                             OutlinedButton(
-                                                onClick = { onApplyOnlineLyric(candidate, true, false) },
+                                                onClick = {
+                                                    onApplyOnlineLyric(candidate, true, false)
+                                                    // 应用歌词后自动收起在线搜索面板
+                                                    showOnlineLyricPanel = false
+                                                },
                                                 contentPadding = PaddingValues(horizontal = 10.dp, vertical = 2.dp),
                                                 modifier = Modifier.testTag("online_lyric_apply_lrc_${candidate.id}"),
                                             ) { Text(strings.applyLyricsOnlyAction, style = MaterialTheme.typography.labelSmall) }
                                         }
                                         if (candidate.coverUrl.isNotBlank()) {
                                             OutlinedButton(
-                                                onClick = { onApplyOnlineLyric(candidate, false, true) },
+                                                onClick = {
+                                                    onApplyOnlineLyric(candidate, false, true)
+                                                    // 应用封面后自动收起在线搜索面板
+                                                    showOnlineLyricPanel = false
+                                                },
                                                 contentPadding = PaddingValues(horizontal = 10.dp, vertical = 2.dp),
                                                 modifier = Modifier.testTag("online_lyric_apply_cover_${candidate.id}"),
                                             ) { Text(strings.applyCoverOnlyAction, style = MaterialTheme.typography.labelSmall) }
@@ -428,15 +537,39 @@ fun NowPlayingScreen(
             }
 
             if (!fullScreenLyrics) {
-                Spacer(Modifier.height(6.dp))
-                SquareCoverArtwork(track?.coverUrl?.ifBlank { release?.coverUrl }, release?.coverKey,
-                    track?.title ?: "Yorushika", Modifier.size(coverSize), maxSizePx = 640)
-                Spacer(Modifier.height(8.dp))
+                // 隐词模式下模仿 Apple Music 手机端：大封面居中呼吸展示
+                if (!state.showLyrics) Spacer(Modifier.weight(0.6f)) else Spacer(Modifier.height(6.dp))
+                Box(
+                    modifier = Modifier
+                        .size(coverSize)
+                        .shadow(
+                            elevation = if (state.showLyrics) 6.dp else 14.dp,
+                            shape = RoundedCornerShape(if (state.showLyrics) 10.dp else 14.dp),
+                        )
+                        .clip(RoundedCornerShape(if (state.showLyrics) 10.dp else 14.dp)),
+                ) {
+                    SquareCoverArtwork(
+                        track?.coverUrl?.ifBlank { release?.coverUrl },
+                        release?.coverKey,
+                        track?.title ?: "Yorushika",
+                        Modifier.fillMaxSize(),
+                        maxSizePx = 768,
+                    )
+                }
+                if (!state.showLyrics) Spacer(Modifier.weight(0.8f)) else Spacer(Modifier.height(10.dp))
                 Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                     Column(Modifier.weight(1f)) {
                         Text(track?.let { CatalogData.localizedSongTitle(it.title, state.creative.titleLanguage, state.appLanguage) }
                             ?: strings.noTrackSelected, style = MaterialTheme.typography.titleLarge, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                        Text(track?.artist ?: strings.importInLibraryToPlay, style = MaterialTheme.typography.bodyMedium,
+                        val metaLine = buildString {
+                            append(track?.artist ?: strings.importInLibraryToPlay)
+                            val albumTitle = release?.title.orEmpty()
+                            if (track != null && albumTitle.isNotBlank()) {
+                                append(" · ")
+                                append(albumTitle)
+                            }
+                        }
+                        Text(metaLine, style = MaterialTheme.typography.bodyMedium,
                             color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
                     }
                     TextButton(onToggleShowLyrics, contentPadding = PaddingValues(horizontal = 6.dp),
@@ -471,15 +604,15 @@ fun NowPlayingScreen(
                             lyrics = lyrics,
                             listState = if (fullScreenLyrics) fullLyricsListState else previewLyricsListState,
                             activeIndex = activeLineIndex, state = state, full = fullScreenLyrics,
-                            activeSize = if (fullScreenLyrics) fullActiveLyricSize else previewLyricSize,
-                            idleSize = if (fullScreenLyrics) fullIdleLyricSize else previewLyricSize,
+                            // 预览与全屏都拉开当前句与非当前句的字号/视觉反差
+                            activeSize = if (fullScreenLyrics) fullActiveLyricSize else (previewLyricSize.value + 3.5f).sp,
+                            idleSize = if (fullScreenLyrics) fullIdleLyricSize else (previewLyricSize.value - 1f).coerceAtLeast(12f).sp,
                             modifier = Modifier.weight(1f).fillMaxHeight(),
                             onLine = { line -> if (fullScreenLyrics) line?.let(onSeek) else fullScreenLyrics = true },
                         )
                     }
-                    Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                        if (lyrics != null && lyrics.lines.isNotEmpty()) LyricTools()
-                        PlayerTools()
+                    if (lyrics != null && lyrics.lines.isNotEmpty()) {
+                        LyricSideActions()
                     }
                 }
             } else {
@@ -799,12 +932,12 @@ private fun CenteredLyrics(
                     horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(3.dp)) {
                     Text(if (state.creative.vertical) line.text.toCharArray().joinToString("\n") else line.text,
                         modifier = Modifier.fillMaxWidth(),
-                        style = MaterialTheme.typography.bodyLarge.copy(fontFamily = if (full) FontFamily.Serif else FontFamily.Default,
+                        style = MaterialTheme.typography.bodyLarge.copy(
                             fontSize = if (active) activeSize else idleSize,
                             lineHeight = ((if (active) activeSize.value else idleSize.value) + 6).sp),
-                        fontWeight = if (active) FontWeight.SemiBold else FontWeight.Normal,
+                        fontWeight = if (active) FontWeight.Bold else FontWeight.Normal,
                         color = if (active) com.yorushika.player.ui.theme.parseHexColorOrNull(state.creative.highlight) ?: MaterialTheme.colorScheme.primary
-                            else MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = .75f), textAlign = TextAlign.Center)
+                            else MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.42f), textAlign = TextAlign.Center)
                     if (!translation.isNullOrBlank()) Text(translation, Modifier.fillMaxWidth(), color = MaterialTheme.colorScheme.onSurfaceVariant,
                         fontSize = (state.creative.lyricSizes.getOrNull(1) ?: 14).sp, textAlign = TextAlign.Center)
                     if (!romaji.isNullOrBlank()) Text(romaji, Modifier.fillMaxWidth(), color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = .75f),

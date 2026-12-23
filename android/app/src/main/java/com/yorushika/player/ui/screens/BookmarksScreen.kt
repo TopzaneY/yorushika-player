@@ -99,7 +99,7 @@ fun BookmarksScreen(
                         Column(modifier = Modifier.weight(1f)) {
                             Text(
                                 text = "「${bookmark.lineText}」",
-                                style = MaterialTheme.typography.titleMedium.copy(fontFamily = FontFamily.Serif),
+                                style = MaterialTheme.typography.titleMedium,
                                 color = MaterialTheme.colorScheme.onSurface,
                             )
                             Spacer(Modifier.height(4.dp))

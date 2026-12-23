@@ -53,6 +53,15 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.IconButtonDefaults
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
+import androidx.compose.foundation.layout.aspectRatio
+import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.unit.sp
+import androidx.compose.ui.draw.shadow
+import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.TextField
+import androidx.compose.material3.TextFieldDefaults
+import com.yorushika.player.ui.components.pressBounce
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
@@ -157,45 +166,103 @@ fun PlaylistsScreen(
                     .padding(horizontal = 18.dp, vertical = 16.dp)
                     .testTag("screen_playlists"),
             ) {
+                // 主标题独占一行
+                Text(
+                    text = strings.playlistsTitle,
+                    style = MaterialTheme.typography.headlineMedium,
+                    color = MaterialTheme.colorScheme.onBackground,
+                )
+
+                // 独立工具行：左侧无边框下划线视图 Tab（列表/书册/书脊），右侧紧凑「+ 新建歌单」
+                Spacer(Modifier.height(10.dp))
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.SpaceBetween,
                 ) {
-                    Text(
-                        text = strings.playlistsTitle,
-                        style = MaterialTheme.typography.titleLarge,
-                        color = MaterialTheme.colorScheme.onBackground,
-                    )
-                    Button(
-                        onClick = { showCreateDialog = true },
-                        modifier = Modifier.testTag("playlist_create_button"),
+                    if (controller != null) {
+                        Row(horizontalArrangement = Arrangement.spacedBy(20.dp)) {
+                            listOf(strings.studio.list, strings.studio.books, strings.studio.spines).forEachIndexed { idx, label ->
+                                val selected = state.creative.playlistView == idx
+                                Column(
+                                    modifier = Modifier.clickable(
+                                        interactionSource = remember { MutableInteractionSource() },
+                                        indication = null,
+                                    ) { controller.updateCreative { it.copy(playlistView = idx) } },
+                                    horizontalAlignment = Alignment.CenterHorizontally,
+                                ) {
+                                    Text(
+                                        text = label,
+                                        style = MaterialTheme.typography.bodyMedium.copy(
+                                            fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal,
+                                        ),
+                                        color = if (selected) MaterialTheme.colorScheme.onBackground else MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.78f),
+                                        modifier = Modifier.padding(vertical = 8.dp),
+                                    )
+                                    Box(
+                                        modifier = Modifier
+                                            .width(if (selected) 20.dp else 0.dp)
+                                            .height(2.dp)
+                                            .background(
+                                                if (selected) MaterialTheme.colorScheme.primary else Color.Transparent,
+                                                RoundedCornerShape(1.dp),
+                                            ),
+                                    )
+                                }
+                            }
+                        }
+                    } else {
+                        Spacer(Modifier.width(1.dp))
+                    }
+                    Surface(
+                        shape = RoundedCornerShape(18.dp),
+                        color = MaterialTheme.colorScheme.primary,
+                        modifier = Modifier
+                            .clip(RoundedCornerShape(18.dp))
+                            .clickable { showCreateDialog = true }
+                            .testTag("playlist_create_button"),
                     ) {
-                        Icon(Icons.Rounded.Add, contentDescription = null)
-                        Spacer(Modifier.width(4.dp))
-                        Text(strings.createPlaylist)
+                        Row(
+                            modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(4.dp),
+                        ) {
+                            Icon(Icons.Rounded.Add, contentDescription = null, tint = MaterialTheme.colorScheme.onPrimary, modifier = Modifier.size(16.dp))
+                            Text(
+                                strings.createPlaylist,
+                                style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.SemiBold),
+                                color = MaterialTheme.colorScheme.onPrimary,
+                            )
+                        }
                     }
                 }
+                HorizontalDivider(thickness = 0.5.dp, color = MaterialTheme.colorScheme.outline.copy(alpha = 0.35f))
 
                 if (state.playlists.isNotEmpty()) {
-                    Spacer(Modifier.height(10.dp))
-                    OutlinedTextField(
+                    Spacer(Modifier.height(12.dp))
+                    TextField(
                         value = state.playlistQuery,
                         onValueChange = onPlaylistQueryChange,
-                        placeholder = { Text(strings.playlistSearchHint) },
-                        leadingIcon = { Icon(Icons.Rounded.Search, contentDescription = null) },
+                        placeholder = { Text(strings.playlistSearchHint, style = MaterialTheme.typography.bodyMedium) },
+                        leadingIcon = { Icon(Icons.Rounded.Search, contentDescription = null, modifier = Modifier.size(18.dp)) },
                         singleLine = true,
+                        shape = RoundedCornerShape(12.dp),
+                        colors = TextFieldDefaults.colors(
+                            focusedContainerColor = MaterialTheme.colorScheme.surface.copy(alpha = 0.78f),
+                            unfocusedContainerColor = MaterialTheme.colorScheme.surface.copy(alpha = 0.58f),
+                            focusedIndicatorColor = Color.Transparent,
+                            unfocusedIndicatorColor = Color.Transparent,
+                        ),
                         modifier = Modifier
                             .fillMaxWidth()
                             .testTag("playlist_search_input"),
                     )
                 }
 
-                if(controller!=null)CardChoices("",listOf(strings.studio.list,strings.studio.books,strings.studio.spines),state.creative.playlistView){value->controller.updateCreative{it.copy(playlistView=value)}}
                 if (controller != null && state.playlists.size > 1) {
                     TextButton({ ordering = !ordering }) { Text(if (ordering) strings.doneAction else strings.sortCustom) }
                 }
-                Spacer(Modifier.height(14.dp))
+                Spacer(Modifier.height(12.dp))
 
                 if (ordering && controller != null) {
                     LazyColumn(verticalArrangement = Arrangement.spacedBy(6.dp)) {
@@ -227,56 +294,272 @@ fun PlaylistsScreen(
                             )
                         }
                     }
-                } else if(state.creative.playlistView!=0) {
-                    LazyColumn(verticalArrangement=Arrangement.spacedBy(8.dp)){
-                        items(visiblePlaylists,key={it.id}){playlist->
-                            val songs=playlist.trackIds.mapNotNull{id->state.tracks.firstOrNull{it.id==id}}
-                            Surface(color=MaterialTheme.colorScheme.surface,modifier=Modifier.fillMaxWidth().clickable{onSelectPlaylist(playlist.id)}){
-                                Row(Modifier.padding(8.dp),verticalAlignment=Alignment.CenterVertically){
-                                    if(state.creative.playlistView==1)PlaylistCoverMosaic(playlist.coverUrl,songs,Modifier.size(88.dp))
-                                    else Box(Modifier.width(16.dp).height(80.dp).background(MaterialTheme.colorScheme.primary))
-                                    Column(Modifier.weight(1f).padding(10.dp)){Text(playlist.name,style=MaterialTheme.typography.titleMedium);Text(strings.formatTracksCount(songs.size))}
-                                    TextButton({coverPlaylist=playlist.id;coverPicker.launch(arrayOf("image/*"))}){Text(strings.studio.cover)}
+                } else if (state.creative.playlistView == 1) {
+                    // 书册视图：双列竖版精装书封面网格（含书脊折痕阴影与底部题签）
+                    val bookPairs = visiblePlaylists.chunked(2)
+                    LazyColumn(
+                        verticalArrangement = Arrangement.spacedBy(18.dp),
+                        contentPadding = PaddingValues(bottom = 20.dp),
+                    ) {
+                        items(bookPairs.size) { rowIdx ->
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.spacedBy(16.dp),
+                            ) {
+                                bookPairs[rowIdx].forEach { playlist ->
+                                    val songs = playlist.trackIds.mapNotNull { id -> state.tracks.firstOrNull { it.id == id } }
+                                    val bookInteraction = remember { MutableInteractionSource() }
+                                    Column(
+                                        modifier = Modifier
+                                            .weight(1f)
+                                            .pressBounce(bookInteraction, pressedScale = 0.96f)
+                                            .clickable(
+                                                interactionSource = bookInteraction,
+                                                indication = androidx.compose.material3.ripple(),
+                                            ) { onSelectPlaylist(playlist.id) },
+                                    ) {
+                                        Box(
+                                            modifier = Modifier
+                                                .fillMaxWidth()
+                                                .aspectRatio(0.76f)
+                                                .shadow(elevation = 6.dp, shape = RoundedCornerShape(topEnd = 8.dp, bottomEnd = 8.dp, topStart = 3.dp, bottomStart = 3.dp))
+                                                .clip(RoundedCornerShape(topEnd = 8.dp, bottomEnd = 8.dp, topStart = 3.dp, bottomStart = 3.dp))
+                                                .background(MaterialTheme.colorScheme.surface),
+                                        ) {
+                                            // 极淡精装布面边框质感
+                                            Box(
+                                                modifier = Modifier
+                                                    .fillMaxSize()
+                                                    .background(
+                                                        androidx.compose.ui.graphics.Brush.verticalGradient(
+                                                            listOf(
+                                                                MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.25f),
+                                                                MaterialTheme.colorScheme.surface,
+                                                            ),
+                                                        ),
+                                                    ),
+                                            )
+                                            // 右上角小正方形照片贴图（对齐红框尺寸，不再铺满整本书）
+                                            Box(
+                                                modifier = Modifier
+                                                    .align(Alignment.TopEnd)
+                                                    .padding(top = 14.dp, end = 14.dp)
+                                                    .fillMaxWidth(0.46f)
+                                                    .aspectRatio(1f)
+                                                    .shadow(elevation = 2.dp, shape = RoundedCornerShape(4.dp))
+                                                    .clip(RoundedCornerShape(4.dp)),
+                                            ) {
+                                                PlaylistCoverMosaic(playlist.coverUrl, songs, Modifier.fillMaxSize())
+                                            }
+                                            // 书封左下留白处直接印书名（即歌单名）与曲目数
+                                            Column(
+                                                modifier = Modifier
+                                                    .align(Alignment.BottomStart)
+                                                    .padding(start = 20.dp, end = 14.dp, bottom = 18.dp),
+                                                verticalArrangement = Arrangement.spacedBy(4.dp),
+                                            ) {
+                                                Text(
+                                                    text = playlist.name,
+                                                    style = MaterialTheme.typography.titleMedium.copy(
+                                                        fontWeight = FontWeight.Bold,
+                                                        letterSpacing = 0.6.sp,
+                                                    ),
+                                                    color = MaterialTheme.colorScheme.onSurface,
+                                                    maxLines = 2,
+                                                    overflow = TextOverflow.Ellipsis,
+                                                )
+                                                Text(
+                                                    text = strings.formatTracksCount(songs.size),
+                                                    style = MaterialTheme.typography.labelSmall,
+                                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                                )
+                                            }
+                                            // 模拟精装书左侧书脊折痕阴影
+                                            Box(
+                                                modifier = Modifier
+                                                    .fillMaxHeight()
+                                                    .width(12.dp)
+                                                    .background(
+                                                        androidx.compose.ui.graphics.Brush.horizontalGradient(
+                                                            0f to Color.Black.copy(alpha = 0.24f),
+                                                            0.45f to Color.White.copy(alpha = 0.14f),
+                                                            1f to Color.Transparent,
+                                                        ),
+                                                    ),
+                                            )
+                                            // 右下角极轻巧的「更换封面」文字角标
+                                            Text(
+                                                text = strings.studio.cover,
+                                                style = MaterialTheme.typography.labelSmall,
+                                                color = MaterialTheme.colorScheme.primary.copy(alpha = 0.85f),
+                                                modifier = Modifier
+                                                    .align(Alignment.BottomEnd)
+                                                    .padding(end = 10.dp, bottom = 8.dp)
+                                                    .clip(RoundedCornerShape(6.dp))
+                                                    .clickable {
+                                                        coverPlaylist = playlist.id
+                                                        coverPicker.launch(arrayOf("image/*"))
+                                                    }
+                                                    .padding(horizontal = 4.dp, vertical = 2.dp),
+                                            )
+                                        }
+                                    }
+                                }
+                                if (bookPairs[rowIdx].size == 1) {
+                                    Spacer(Modifier.weight(1f))
                                 }
                             }
                         }
                     }
+                } else if (state.creative.playlistView == 2) {
+                    // 书脊视图：真正的横向排排站实体书脊 + 搁板
+                    val spinePalette = listOf(
+                        Color(0xFF6B5B53), Color(0xFF4F6670), Color(0xFF7B545E),
+                        Color(0xFF566B5E), Color(0xFF696178), Color(0xFF8C684C),
+                    )
+                    Column(
+                        modifier = Modifier.fillMaxWidth().padding(top = 12.dp),
+                    ) {
+                        androidx.compose.foundation.lazy.LazyRow(
+                            horizontalArrangement = Arrangement.spacedBy(10.dp),
+                            contentPadding = PaddingValues(horizontal = 6.dp),
+                            verticalAlignment = Alignment.Bottom,
+                        ) {
+                            items(visiblePlaylists.size) { idx ->
+                                val playlist = visiblePlaylists[idx]
+                                val songs = playlist.trackIds.mapNotNull { id -> state.tracks.firstOrNull { it.id == id } }
+                                val spineColor = spinePalette[kotlin.math.abs(playlist.name.hashCode()) % spinePalette.size]
+                                val spineHeight = (220 + (idx % 3) * 26).dp
+                                val spineInteraction = remember { MutableInteractionSource() }
+                                Box(
+                                    modifier = Modifier
+                                        .width(56.dp)
+                                        .height(spineHeight)
+                                        .shadow(elevation = 4.dp, shape = RoundedCornerShape(topStart = 4.dp, topEnd = 4.dp))
+                                        .clip(RoundedCornerShape(topStart = 4.dp, topEnd = 4.dp))
+                                        .background(spineColor)
+                                        .pressBounce(spineInteraction, pressedScale = 0.96f)
+                                        .clickable(
+                                            interactionSource = spineInteraction,
+                                            indication = androidx.compose.material3.ripple(),
+                                        ) { onSelectPlaylist(playlist.id) },
+                                ) {
+                                    // 书脊顶部装饰细线
+                                    Box(
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .padding(top = 18.dp, start = 8.dp, end = 8.dp)
+                                            .height(1.dp)
+                                            .background(Color(0xFFF5EDE0).copy(alpha = 0.45f)),
+                                    )
+                                    Column(
+                                        modifier = Modifier
+                                            .fillMaxSize()
+                                            .padding(top = 28.dp, bottom = 14.dp, start = 6.dp, end = 6.dp),
+                                        horizontalAlignment = Alignment.CenterHorizontally,
+                                        verticalArrangement = Arrangement.SpaceBetween,
+                                    ) {
+                                        Text(
+                                            text = "%02d".format(idx + 1),
+                                            style = MaterialTheme.typography.labelSmall,
+                                            color = Color(0xFFF5EDE0).copy(alpha = 0.72f),
+                                        )
+                                        Text(
+                                            text = playlist.name.take(9).toCharArray().joinToString("\n"),
+                                            style = MaterialTheme.typography.titleSmall.copy(
+                                                lineHeight = 18.sp,
+                                                fontWeight = FontWeight.Medium,
+                                            ),
+                                            color = Color(0xFFFAF6F0),
+                                            textAlign = TextAlign.Center,
+                                            maxLines = 9,
+                                        )
+                                        Text(
+                                            text = "${songs.size}曲",
+                                            style = MaterialTheme.typography.labelSmall,
+                                            color = Color(0xFFF5EDE0).copy(alpha = 0.78f),
+                                        )
+                                    }
+                                    // 左侧圆弧高光，增强实体书脊立体感
+                                    Box(
+                                        modifier = Modifier
+                                            .fillMaxHeight()
+                                            .width(8.dp)
+                                            .background(
+                                                androidx.compose.ui.graphics.Brush.horizontalGradient(
+                                                    listOf(Color.White.copy(alpha = 0.16f), Color.Transparent),
+                                                ),
+                                            ),
+                                    )
+                                }
+                            }
+                        }
+                        // 下方木质/纸感搁板
+                        Box(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .height(10.dp)
+                                .shadow(elevation = 3.dp, shape = RoundedCornerShape(3.dp))
+                                .background(
+                                    androidx.compose.ui.graphics.Brush.verticalGradient(
+                                        listOf(
+                                            MaterialTheme.colorScheme.primary.copy(alpha = 0.42f),
+                                            MaterialTheme.colorScheme.primary.copy(alpha = 0.22f),
+                                        ),
+                                    ),
+                                    shape = RoundedCornerShape(3.dp),
+                                ),
+                        )
+                    }
                 } else {
+                    // 极简唱片夹风格歌单列表：去臃肿灰绿底框，放大封面加投影 + 淡细分隔线 + 按压回弹
                     LazyColumn(
-                        verticalArrangement = Arrangement.spacedBy(10.dp),
                         contentPadding = PaddingValues(bottom = 16.dp),
                     ) {
                         items(visiblePlaylists, key = { it.id }) { playlist ->
                             val tracks = playlist.trackIds.mapNotNull { id -> state.tracks.firstOrNull { it.id == id } }
-                            Surface(
+                            val rowInteraction = remember { MutableInteractionSource() }
+                            Column(
                                 modifier = Modifier
                                     .fillMaxWidth()
-                                    .clip(RoundedCornerShape(14.dp))
-                                    .clickable { onSelectPlaylist(playlist.id) }
+                                    .pressBounce(rowInteraction, pressedScale = 0.985f)
+                                    .clickable(
+                                        interactionSource = rowInteraction,
+                                        indication = androidx.compose.material3.ripple(),
+                                    ) { onSelectPlaylist(playlist.id) }
                                     .testTag("playlist_item_${playlist.id}"),
-                                color = MaterialTheme.colorScheme.surface,
-                                shape = RoundedCornerShape(14.dp),
                             ) {
                                 Row(
-                                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
+                                    modifier = Modifier.padding(vertical = 10.dp),
                                     verticalAlignment = Alignment.CenterVertically,
                                 ) {
-                                    PlaylistCoverMosaic(
-                                        playlistCoverUrl = playlist.coverUrl,
-                                        tracks = tracks,
-                                        modifier = Modifier.size(56.dp),
-                                    )
-                                    Spacer(Modifier.width(12.dp))
-                                    Column(modifier = Modifier.weight(1f)) {
+                                    Box(
+                                        modifier = Modifier
+                                            .size(62.dp)
+                                            .shadow(elevation = 3.dp, shape = RoundedCornerShape(8.dp))
+                                            .clip(RoundedCornerShape(8.dp)),
+                                    ) {
+                                        PlaylistCoverMosaic(
+                                            playlistCoverUrl = playlist.coverUrl,
+                                            tracks = tracks,
+                                            modifier = Modifier.fillMaxSize(),
+                                        )
+                                    }
+                                    Spacer(Modifier.width(14.dp))
+                                    Column(
+                                        modifier = Modifier.weight(1f),
+                                        verticalArrangement = Arrangement.spacedBy(2.dp),
+                                    ) {
                                         Text(
                                             text = playlist.name,
-                                            style = MaterialTheme.typography.titleSmall,
-                                            color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.85f),
+                                            style = MaterialTheme.typography.titleMedium,
+                                            color = MaterialTheme.colorScheme.onBackground,
                                             maxLines = 1,
                                             overflow = TextOverflow.Ellipsis,
                                         )
                                         Text(
-                                            text = strings.formatTracksCount(playlist.trackIds.size) + if (playlist.description.isNotBlank()) " · ${playlist.description}" else "",
+                                            text = strings.formatTracksCount(playlist.trackIds.size) +
+                                                if (playlist.description.isNotBlank()) " · ${playlist.description}" else "",
                                             style = MaterialTheme.typography.labelMedium,
                                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                                             maxLines = 1,
@@ -285,25 +568,31 @@ fun PlaylistsScreen(
                                     }
                                     IconButton(
                                         onClick = { editingPlaylist = playlist },
-                                        modifier = Modifier.testTag("edit_playlist_${playlist.id}"),
+                                        modifier = Modifier.size(36.dp).testTag("edit_playlist_${playlist.id}"),
                                     ) {
                                         Icon(
                                             Icons.Rounded.Edit,
                                             contentDescription = strings.editPlaylistTitle,
-                                            tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                                            tint = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.72f),
+                                            modifier = Modifier.size(18.dp),
                                         )
                                     }
                                     IconButton(
                                         onClick = { pendingDeletePlaylist = playlist },
-                                        modifier = Modifier.testTag("delete_playlist_${playlist.id}"),
+                                        modifier = Modifier.size(36.dp).testTag("delete_playlist_${playlist.id}"),
                                     ) {
                                         Icon(
                                             Icons.Rounded.DeleteOutline,
                                             contentDescription = strings.delete,
-                                            tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                                            tint = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.72f),
+                                            modifier = Modifier.size(18.dp),
                                         )
                                     }
                                 }
+                                HorizontalDivider(
+                                    thickness = 0.5.dp,
+                                    color = MaterialTheme.colorScheme.outline.copy(alpha = 0.30f),
+                                )
                             }
                         }
                     }

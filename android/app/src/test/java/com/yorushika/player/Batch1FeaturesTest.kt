@@ -168,6 +168,7 @@ class Batch1FeaturesTest {
         composeRule.onNodeWithTag("gallery_back").performClick()
 
         // Open Bookmarks from Home
+        composeRule.onNodeWithTag("screen_home").performScrollToNode(hasTestTag("home_bookmark_card"))
         composeRule.onNodeWithTag("home_open_bookmarks").performClick()
         composeRule.onNodeWithTag("screen_bookmarks").assertIsDisplayed()
         composeRule.onNodeWithTag("bookmarks_back").performClick()

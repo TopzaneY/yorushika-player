@@ -40,6 +40,7 @@ fun YorushikaSeekSlider(
     val inactiveColor = parseHexColorOrNull(remainingColorHex) ?: MaterialTheme.colorScheme.outline.copy(alpha = 0.55f)
     val thumbTint = MaterialTheme.colorScheme.onBackground
 
+    // 对齐参考图：纤细圆角 4dp 连续轨道（去除 Material 3 默认 16dp 粗轨与末端小圆点）+ 干净实心圆滑块
     Slider(
         value = value,
         onValueChange = onValueChange,
@@ -56,8 +57,36 @@ fun YorushikaSeekSlider(
                 preset = thumbPreset,
                 activeColor = activeColor,
                 markTint = thumbTint,
-                size = if (thumbPreset == SeekThumbPreset.DEFAULT_DOT) 18.dp else 24.dp,
+                size = if (thumbPreset == SeekThumbPreset.DEFAULT_DOT) 14.dp else 22.dp,
             )
+        },
+        track = { sliderState ->
+            val fraction = ((sliderState.value - sliderState.valueRange.start) /
+                (sliderState.valueRange.endInclusive - sliderState.valueRange.start).coerceAtLeast(0.0001f))
+                .coerceIn(0f, 1f)
+            Canvas(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(4.dp),
+            ) {
+                val trackH = size.height
+                val r = CornerRadius(trackH / 2f, trackH / 2f)
+                drawRoundRect(
+                    color = inactiveColor.copy(alpha = 0.55f),
+                    topLeft = Offset.Zero,
+                    size = Size(size.width, trackH),
+                    cornerRadius = r,
+                )
+                val activeW = (size.width * fraction).coerceIn(0f, size.width)
+                if (activeW > 0f) {
+                    drawRoundRect(
+                        color = activeColor,
+                        topLeft = Offset.Zero,
+                        size = Size(activeW, trackH),
+                        cornerRadius = r,
+                    )
+                }
+            }
         },
     )
 }

@@ -15,9 +15,20 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.staggeredgrid.LazyVerticalStaggeredGrid
+import androidx.compose.foundation.lazy.staggeredgrid.StaggeredGridCells
+import androidx.compose.foundation.lazy.staggeredgrid.StaggeredGridItemSpan
+import androidx.compose.foundation.lazy.staggeredgrid.itemsIndexed
+import androidx.compose.material3.HorizontalDivider
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.shadow
+import androidx.compose.ui.text.font.FontWeight
+import com.yorushika.player.ui.components.pressBounce
+import com.yorushika.player.ui.components.rememberTogglePopScale
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
@@ -55,10 +66,12 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.draw.clipToBounds
+import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import com.yorushika.player.core.GalleryItem
@@ -66,6 +79,26 @@ import com.yorushika.player.core.GalleryRoom
 import com.yorushika.player.core.LocalAppStrings
 import com.yorushika.player.core.PlayerUiState
 import com.yorushika.player.ui.components.SquareCoverArtwork
+
+// 清洗画廊标题：去除【配信】/ Digital Single / 【Blu-ray & DVD】等冗长前缀，优先提取书名号内的干净作品名
+private fun cleanGalleryCaption(raw: String): String {
+    val bracketed = Regex("「([^」]+)」").find(raw)?.groupValues?.getOrNull(1)?.trim()
+    if (!bracketed.isNullOrBlank()) return bracketed
+    return raw
+        .replace(Regex("^【[^】]+】\\s*"), "")
+        .replace(Regex("^(Digital Single|LIVE|Album|Single|EP)\\s*", RegexOption.IGNORE_CASE), "")
+        .trim()
+        .ifBlank { raw }
+}
+
+private fun cleanGalleryTag(rawTitle: String, rawCredit: String): String {
+    return when {
+        rawTitle.contains("Blu-ray", ignoreCase = true) || rawTitle.contains("DVD", ignoreCase = true) || rawTitle.contains("LIVE", ignoreCase = true) -> "LIVE"
+        rawTitle.contains("Digital Single", ignoreCase = true) || rawTitle.contains("配信") -> "Single"
+        rawCredit.contains("yorushika.com", ignoreCase = true) -> ""
+        else -> rawCredit.trim()
+    }
+}
 
 @Composable
 fun GalleryScreen(
@@ -101,10 +134,11 @@ fun GalleryScreen(
     }
 
     Column(modifier = Modifier.fillMaxSize()) {
+        // 顶部收口区：统一 headlineMedium 大标题 + 紧凑「+ 添加」按钮
         Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(start = 10.dp, end = 18.dp, top = 10.dp, bottom = 6.dp),
+                .padding(start = 8.dp, end = 16.dp, top = 12.dp, bottom = 4.dp),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.SpaceBetween,
         ) {
@@ -112,128 +146,208 @@ fun GalleryScreen(
                 IconButton(onClick = onBack, modifier = Modifier.testTag("gallery_back")) {
                     Icon(Icons.AutoMirrored.Rounded.ArrowBack, contentDescription = strings.back)
                 }
-                Text(strings.galleryTitle, style = MaterialTheme.typography.titleLarge)
+                Text(strings.galleryTitle, style = MaterialTheme.typography.headlineMedium)
             }
-            Button(onClick = onImportImage, modifier = Modifier.testTag("gallery_import_button")) {
-                Icon(Icons.Rounded.Add, contentDescription = null)
-                Spacer(Modifier.width(4.dp))
-                Text(strings.galleryAddImage)
-            }
-        }
-
-        LazyColumn(
-            modifier = Modifier
-                .fillMaxSize()
-                .testTag("screen_gallery"),
-            contentPadding = PaddingValues(horizontal = 18.dp, vertical = 8.dp),
-            verticalArrangement = Arrangement.spacedBy(12.dp),
-        ) {
-            item {
-                LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    items(GalleryRoom.entries) { room ->
-                        FilterChip(
-                            selected = activeRoom == room,
-                            onClick = { activeRoom = room },
-                            label = { Text("${strings.galleryRoomLabel(room)} (${roomCount(room)})") },
-                            modifier = Modifier.testTag(
-                                if (room == GalleryRoom.FAVORITES) "gallery_filter_favorites" else "gallery_room_${room.name}",
-                            ),
-                        )
-                    }
-                }
-            }
-
-        if (visibleItems.isEmpty()) {
-            item {
-                Surface(
-                    shape = RoundedCornerShape(16.dp),
-                    color = MaterialTheme.colorScheme.surface,
-                    modifier = Modifier.fillMaxWidth(),
+            Surface(
+                shape = RoundedCornerShape(18.dp),
+                color = MaterialTheme.colorScheme.primary,
+                modifier = Modifier
+                    .clip(RoundedCornerShape(18.dp))
+                    .clickable(onClick = onImportImage)
+                    .testTag("gallery_import_button"),
+            ) {
+                Row(
+                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 7.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(4.dp),
                 ) {
+                    Icon(Icons.Rounded.Add, contentDescription = null, tint = MaterialTheme.colorScheme.onPrimary, modifier = Modifier.size(16.dp))
                     Text(
-                        text = strings.galleryEmptyRoomHint,
-                        style = MaterialTheme.typography.bodyMedium,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        modifier = Modifier.padding(24.dp),
+                        strings.galleryAddImage,
+                        style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.SemiBold),
+                        color = MaterialTheme.colorScheme.onPrimary,
                     )
                 }
             }
-        } else {
-            items(visibleItems, key = { it.id }) { item ->
-                val isUserPhoto = item.room == GalleryRoom.FANART || !item.imageUri.isNullOrBlank()
-                Surface(
+        }
+
+        // 无边框下划线分类 Tab（告别椭圆气泡框）
+        LazyRow(
+            contentPadding = PaddingValues(horizontal = 16.dp),
+            horizontalArrangement = Arrangement.spacedBy(20.dp),
+        ) {
+            items(GalleryRoom.entries) { room ->
+                val selected = activeRoom == room
+                Column(
                     modifier = Modifier
-                        .fillMaxWidth()
-                        .clickable { lightboxItemId = item.id }
-                        .testTag("gallery_item_${item.id}"),
-                    shape = RoundedCornerShape(16.dp),
-                    color = MaterialTheme.colorScheme.surface,
+                        .clickable(
+                            interactionSource = remember { MutableInteractionSource() },
+                            indication = null,
+                        ) { activeRoom = room }
+                        .testTag(
+                            if (room == GalleryRoom.FAVORITES) "gallery_filter_favorites" else "gallery_room_${room.name}",
+                        ),
+                    horizontalAlignment = Alignment.CenterHorizontally,
                 ) {
-                    Row(
-                        modifier = Modifier.padding(12.dp),
-                        verticalAlignment = Alignment.CenterVertically,
+                    Text(
+                        text = "${strings.galleryRoomLabel(room)} ${roomCount(room)}",
+                        style = MaterialTheme.typography.bodyMedium.copy(
+                            fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal,
+                        ),
+                        color = if (selected) MaterialTheme.colorScheme.onBackground else MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.78f),
+                        modifier = Modifier.padding(vertical = 10.dp),
+                    )
+                    Box(
+                        modifier = Modifier
+                            .width(if (selected) 22.dp else 0.dp)
+                            .height(2.dp)
+                            .background(
+                                if (selected) MaterialTheme.colorScheme.primary else Color.Transparent,
+                                RoundedCornerShape(1.dp),
+                            ),
+                    )
+                }
+            }
+        }
+        HorizontalDivider(thickness = 0.5.dp, color = MaterialTheme.colorScheme.outline.copy(alpha = 0.35f))
+
+        // 小红书风格双列瀑布流画廊：画作主体优先 + 错落高宽比 + 悬浮收藏圆钮 + 极简底部文字
+        LazyVerticalStaggeredGrid(
+            columns = StaggeredGridCells.Fixed(2),
+            modifier = Modifier
+                .fillMaxSize()
+                .testTag("screen_gallery"),
+            contentPadding = PaddingValues(horizontal = 14.dp, vertical = 12.dp),
+            horizontalArrangement = Arrangement.spacedBy(10.dp),
+            verticalItemSpacing = 12.dp,
+        ) {
+            if (visibleItems.isEmpty()) {
+                item(span = StaggeredGridItemSpan.FullLine) {
+                    Surface(
+                        shape = RoundedCornerShape(12.dp),
+                        color = MaterialTheme.colorScheme.surface.copy(alpha = 0.6f),
+                        modifier = Modifier.fillMaxWidth(),
                     ) {
-                        // L05 fix: prefers local imageUri (content:// or file://), then remoteUrl, then bundled coverKey
-                        SquareCoverArtwork(
-                            coverUrl = item.imageUri?.takeIf { it.isNotBlank() } ?: item.remoteUrl,
-                            fallbackCoverKey = item.coverKey,
-                            contentDescription = item.title,
-                            modifier = Modifier.size(84.dp),
-                            maxSizePx = 320,
+                        Text(
+                            text = strings.galleryEmptyRoomHint,
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            modifier = Modifier.padding(24.dp),
                         )
-                        Spacer(Modifier.width(14.dp))
-                        Column(modifier = Modifier.weight(1f)) {
-                            Text(
-                                text = item.title,
-                                style = MaterialTheme.typography.titleMedium,
-                                maxLines = 2,
-                                overflow = TextOverflow.Ellipsis,
+                    }
+                }
+            } else {
+                // 自然错落的比例节奏，营造小红书 / 画展瀑布流呼吸感
+                val ratios = listOf(1.0f, 0.84f, 1.12f, 0.94f, 1.0f, 0.88f)
+                itemsIndexed(visibleItems, key = { _, it -> it.id }) { idx, item ->
+                    val isUserPhoto = item.room == GalleryRoom.FANART || !item.imageUri.isNullOrBlank()
+                    val ratio = ratios[idx % ratios.size]
+                    val favScale = rememberTogglePopScale(item.favorite)
+                    val cardInteraction = remember { MutableInteractionSource() }
+                    val cleanTitle = remember(item.title) { cleanGalleryCaption(item.title) }
+                    val cleanTag = remember(item.title, item.credit, item.subtitle) {
+                        cleanGalleryTag(item.title, item.credit.ifBlank { item.subtitle })
+                    }
+
+                    // 无灰底框极简画册排版：圆角阴影图片 + 底部干净标题与轻量标签
+                    Column(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .pressBounce(cardInteraction, pressedScale = 0.97f)
+                            .clickable(
+                                interactionSource = cardInteraction,
+                                indication = null,
+                            ) { lightboxItemId = item.id }
+                            .testTag("gallery_item_${item.id}"),
+                    ) {
+                        Box(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .aspectRatio(ratio)
+                                .shadow(elevation = 3.dp, shape = RoundedCornerShape(10.dp))
+                                .clip(RoundedCornerShape(10.dp)),
+                        ) {
+                            SquareCoverArtwork(
+                                coverUrl = item.imageUri?.takeIf { it.isNotBlank() } ?: item.remoteUrl,
+                                fallbackCoverKey = item.coverKey,
+                                contentDescription = cleanTitle,
+                                modifier = Modifier.fillMaxSize(),
+                                maxSizePx = 512,
+                                contentScale = ContentScale.Crop,
                             )
-                            Text(
-                                text = item.credit.ifBlank { item.subtitle },
-                                style = MaterialTheme.typography.labelMedium,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                maxLines = 2,
-                                overflow = TextOverflow.Ellipsis,
-                            )
-                            if (item.releaseId != null) {
-                                Spacer(Modifier.height(4.dp))
-                                Text(
-                                    text = strings.galleryViewRelease,
-                                    style = MaterialTheme.typography.labelMedium,
-                                    color = MaterialTheme.colorScheme.primary,
+                            // 右上角悬浮半透明收藏圆钮
+                            Box(
+                                modifier = Modifier
+                                    .align(Alignment.TopEnd)
+                                    .padding(8.dp)
+                                    .size(28.dp)
+                                    .clip(CircleShape)
+                                    .background(
+                                        if (item.favorite) MaterialTheme.colorScheme.primary
+                                        else Color(0x88182026),
+                                    )
+                                    .clickable { onToggleFavorite(item.id) }
+                                    .testTag("gallery_fav_${item.id}"),
+                                contentAlignment = Alignment.Center,
+                            ) {
+                                Icon(
+                                    imageVector = if (item.favorite) Icons.Rounded.Favorite else Icons.Rounded.FavoriteBorder,
+                                    contentDescription = strings.galleryFavorites,
+                                    tint = Color.White,
+                                    modifier = Modifier
+                                        .size(15.dp)
+                                        .graphicsLayer { scaleX = favScale; scaleY = favScale },
                                 )
                             }
                         }
-                        if (isUserPhoto) {
-                            IconButton(
-                                onClick = { renamingItem = item },
-                                modifier = Modifier.testTag("gallery_rename_${item.id}"),
-                            ) {
-                                Icon(Icons.Rounded.Edit, contentDescription = strings.galleryRenameTitle, modifier = Modifier.size(18.dp))
-                            }
-                            IconButton(
-                                onClick = { deletingItem = item },
-                                modifier = Modifier.testTag("gallery_delete_${item.id}"),
-                            ) {
-                                Icon(Icons.Rounded.Delete, contentDescription = strings.galleryDeleteAction, modifier = Modifier.size(18.dp))
-                            }
-                        }
-                        IconButton(
-                            onClick = { onToggleFavorite(item.id) },
-                            modifier = Modifier.testTag("gallery_fav_${item.id}"),
+                        Spacer(Modifier.height(6.dp))
+                        Row(
+                            modifier = Modifier.fillMaxWidth().padding(horizontal = 2.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.SpaceBetween,
                         ) {
-                            Icon(
-                                imageVector = if (item.favorite) Icons.Rounded.Favorite else Icons.Rounded.FavoriteBorder,
-                                contentDescription = strings.galleryFavorites,
-                                tint = if (item.favorite) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
+                            Text(
+                                text = cleanTitle,
+                                style = MaterialTheme.typography.titleSmall.copy(
+                                    fontSize = 13.5.sp,
+                                    lineHeight = 18.sp,
+                                    fontWeight = FontWeight.Medium,
+                                ),
+                                color = MaterialTheme.colorScheme.onBackground,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                                modifier = Modifier.weight(1f),
                             )
+                            if (cleanTag.isNotBlank() && !isUserPhoto) {
+                                Spacer(Modifier.width(6.dp))
+                                Text(
+                                    text = cleanTag,
+                                    style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.5.sp),
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.68f),
+                                    maxLines = 1,
+                                )
+                            }
+                            if (isUserPhoto) {
+                                Row {
+                                    IconButton(
+                                        onClick = { renamingItem = item },
+                                        modifier = Modifier.size(24.dp).testTag("gallery_rename_${item.id}"),
+                                    ) {
+                                        Icon(Icons.Rounded.Edit, contentDescription = strings.galleryRenameTitle, modifier = Modifier.size(13.dp))
+                                    }
+                                    IconButton(
+                                        onClick = { deletingItem = item },
+                                        modifier = Modifier.size(24.dp).testTag("gallery_delete_${item.id}"),
+                                    ) {
+                                        Icon(Icons.Rounded.Delete, contentDescription = strings.galleryDeleteAction, modifier = Modifier.size(13.dp))
+                                    }
+                                }
+                            }
                         }
                     }
                 }
             }
         }
-    }
     }
 
     // L06 & L08: Dark Fullscreen Gaze Lightbox with inline music playback (listen without exiting!)

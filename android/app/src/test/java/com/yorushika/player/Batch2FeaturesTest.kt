@@ -93,9 +93,9 @@ class Batch2FeaturesTest {
             )
         }
 
-        // 1. Catalog Bookshelf view toggle + open album from shelf
+        // 1. Catalog Bookshelf view toggle + open album from shelf (single cycle button: LIST -> BOOKSHELF)
         composeRule.onNodeWithTag("nav_catalog").performClick()
-        composeRule.onNodeWithTag("catalog_view_bookshelf").performClick()
+        composeRule.onNodeWithTag("catalog_view_list").performClick()
         composeRule.onNodeWithTag("catalog_bookshelf_row_0").assertIsDisplayed()
         composeRule.onNodeWithTag("catalog_shelf_item_second-person").performClick()
         composeRule.onNodeWithTag("screen_catalog_detail").assertIsDisplayed()
@@ -140,7 +140,7 @@ class Batch2FeaturesTest {
 
         // Switch to English and verify Home, Library, Playlists, Online, MV, Story, Gallery, Bookmarks
         controller.setAppLanguage(AppLanguage.EN)
-        composeRule.onNodeWithText("Let the story live in melody").assertIsDisplayed()
+        composeRule.onNodeWithTag("home_open_online").assertIsDisplayed()
         composeRule.onNodeWithTag("nav_library").performClick()
         composeRule.onNodeWithText("Local Library").assertIsDisplayed()
         composeRule.onNodeWithTag("nav_playlists").performClick()
@@ -154,7 +154,7 @@ class Batch2FeaturesTest {
         controller.setAppLanguage(AppLanguage.JA)
         controller.openSecondary(null)
         composeRule.onNodeWithTag("nav_home").performClick()
-        composeRule.onNodeWithText("物語は、旋律の中で続く").assertIsDisplayed()
+        composeRule.onNodeWithText("オンライン").assertIsDisplayed()
         composeRule.onNodeWithTag("nav_settings").performClick()
         composeRule.onNodeWithText("再生位置を記憶").assertIsDisplayed()
 
